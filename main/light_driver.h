@@ -13,6 +13,11 @@ extern "C" {
 #define LIGHT_DEFAULT_ON  true
 #define LIGHT_DEFAULT_OFF false
 
+/* Gamma correction factor, expressed as gamma * 10 (e.g. 22 == gamma 2.2). */
+#define LIGHT_DEFAULT_GAMMA_X10 22
+#define LIGHT_MIN_GAMMA_X10     10  /* 1.0, i.e. linear/no correction */
+#define LIGHT_MAX_GAMMA_X10     40  /* 4.0 */
+
 /**
  * @brief Initialize the onboard LED strip and set its initial power state.
  */
@@ -37,6 +42,17 @@ void light_driver_set_level(uint8_t level);
  * @param color_y CurrentY attribute value, 0..0xffff representing 0.0..1.0.
  */
 void light_driver_set_color_xy(uint16_t color_x, uint16_t color_y);
+
+/**
+ * @brief Set the gamma correction factor applied to the brightness level.
+ *
+ * Level Control's CurrentLevel is linear, but perceived brightness is not,
+ * so low levels look disproportionately bright without this correction.
+ *
+ * @param gamma_x10 Gamma factor * 10 (e.g. 22 for gamma 2.2), clamped to
+ *                  [LIGHT_MIN_GAMMA_X10, LIGHT_MAX_GAMMA_X10].
+ */
+void light_driver_set_gamma(uint8_t gamma_x10);
 
 #ifdef __cplusplus
 }

@@ -111,6 +111,12 @@ static esp_err_t zb_attribute_handler(const esp_zb_zcl_set_attr_value_message_t 
         uint8_t level = *(uint8_t *)message->attribute.data.value;
         ESP_LOGI(TAG, "Light level sets to %d", level);
         light_driver_set_level(level);
+    } else if (message->info.cluster == ESP_ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL &&
+               message->attribute.id == HA_ESP_LIGHT_GAMMA_ATTR_ID &&
+               message->attribute.data.type == ESP_ZB_ZCL_ATTR_TYPE_U8) {
+        uint8_t gamma_x10 = *(uint8_t *)message->attribute.data.value;
+        ESP_LOGI(TAG, "Light gamma sets to %d.%d", gamma_x10 / 10, gamma_x10 % 10);
+        light_driver_set_gamma(gamma_x10);
     } else if (message->info.cluster == ESP_ZB_ZCL_CLUSTER_ID_COLOR_CONTROL &&
                message->attribute.data.type == ESP_ZB_ZCL_ATTR_TYPE_U16 &&
                (message->attribute.id == ESP_ZB_ZCL_ATTR_COLOR_CONTROL_CURRENT_X_ID ||
@@ -146,7 +152,23 @@ static void esp_zb_task(void *pvParameters)
     esp_zb_init(&zb_nwk_cfg);
 
     esp_zb_color_dimmable_light_cfg_t light_cfg = ESP_ZB_DEFAULT_COLOR_DIMMABLE_LIGHT_CONFIG();
-    esp_zb_ep_list_t *esp_zb_light_ep = esp_zb_color_dimmable_light_ep_create(HA_ESP_LIGHT_ENDPOINT, &light_cfg);
+    esp_zb_cluster_list_t *cluster_list = esp_zb_color_dimmable_light_clusters_create(&light_cfg);
+
+    esp_zb_attribute_list_t *level_cluster =
+        esp_zb_cluster_list_get_cluster(cluster_list, ESP_ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL, ESP_ZB_ZCL_CLUSTER_SERVER_ROLE);
+    uint8_t gamma_x10 = LIGHT_DEFAULT_GAMMA_X10;
+    ESP_ERROR_CHECK(esp_zb_cluster_add_attr(level_cluster, ESP_ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL, HA_ESP_LIGHT_GAMMA_ATTR_ID,
+                                             ESP_ZB_ZCL_ATTR_TYPE_U8, ESP_ZB_ZCL_ATTR_ACCESS_READ_WRITE, &gamma_x10));
+    light_driver_set_gamma(gamma_x10);
+
+    esp_zb_ep_list_t *esp_zb_light_ep = esp_zb_ep_list_create();
+    esp_zb_endpoint_config_t endpoint_config = {
+        .endpoint = HA_ESP_LIGHT_ENDPOINT,
+        .app_profile_id = ESP_ZB_AF_HA_PROFILE_ID,
+        .app_device_id = ESP_ZB_HA_COLOR_DIMMABLE_LIGHT_DEVICE_ID,
+        .app_device_version = 0,
+    };
+    ESP_ERROR_CHECK(esp_zb_ep_list_add_ep(esp_zb_light_ep, cluster_list, endpoint_config));
 
     esp_zb_device_register(esp_zb_light_ep);
     esp_zb_core_action_handler_register(zb_action_handler);

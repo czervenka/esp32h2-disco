@@ -1,5 +1,7 @@
 #include "light_driver.h"
 
+#include <math.h>
+
 #include "esp_check.h"
 #include "esp_log.h"
 #include "led_strip.h"
@@ -15,13 +17,30 @@ static uint8_t s_level = LIGHT_FULL_BRIGHTNESS;
 static uint8_t s_red   = LIGHT_FULL_BRIGHTNESS;
 static uint8_t s_green = LIGHT_FULL_BRIGHTNESS;
 static uint8_t s_blue  = LIGHT_FULL_BRIGHTNESS;
+static float   s_gamma = LIGHT_DEFAULT_GAMMA_X10 / 10.0f;
+
+/* Level Control's CurrentLevel is linear (0..255), but perceived brightness
+ * follows an approximate power law, so a linear PWM/LED duty cycle makes low
+ * levels look disproportionately bright and dimming feel abrupt. Correcting
+ * the level with an exponent (gamma, ~2.2 for a typical LED/eye response)
+ * makes the perceived brightness change smoothly and linearly with level. */
+static uint8_t gamma_correct_level(uint8_t level)
+{
+    if (level == 0) {
+        return 0;
+    }
+    float normalized = (float)level / LIGHT_FULL_BRIGHTNESS;
+    float corrected = powf(normalized, s_gamma);
+    return (uint8_t)(corrected * LIGHT_FULL_BRIGHTNESS + 0.5f);
+}
 
 static void light_driver_apply(void)
 {
     if (s_power) {
-        uint8_t red   = (uint16_t)s_red * s_level / LIGHT_FULL_BRIGHTNESS;
-        uint8_t green = (uint16_t)s_green * s_level / LIGHT_FULL_BRIGHTNESS;
-        uint8_t blue  = (uint16_t)s_blue * s_level / LIGHT_FULL_BRIGHTNESS;
+        uint8_t level = gamma_correct_level(s_level);
+        uint8_t red   = (uint16_t)s_red * level / LIGHT_FULL_BRIGHTNESS;
+        uint8_t green = (uint16_t)s_green * level / LIGHT_FULL_BRIGHTNESS;
+        uint8_t blue  = (uint16_t)s_blue * level / LIGHT_FULL_BRIGHTNESS;
         ESP_ERROR_CHECK(led_strip_set_pixel(s_led_strip, 0, red, green, blue));
         ESP_ERROR_CHECK(led_strip_refresh(s_led_strip));
     } else {
@@ -59,6 +78,18 @@ void light_driver_set_power(bool power)
 void light_driver_set_level(uint8_t level)
 {
     s_level = level;
+    light_driver_apply();
+}
+
+void light_driver_set_gamma(uint8_t gamma_x10)
+{
+    if (gamma_x10 < LIGHT_MIN_GAMMA_X10) {
+        gamma_x10 = LIGHT_MIN_GAMMA_X10;
+    } else if (gamma_x10 > LIGHT_MAX_GAMMA_X10) {
+        gamma_x10 = LIGHT_MAX_GAMMA_X10;
+    }
+    s_gamma = gamma_x10 / 10.0f;
+    ESP_LOGI(TAG, "Gamma set to %.1f", (double)s_gamma);
     light_driver_apply();
 }
 

@@ -13,6 +13,12 @@
 #define HA_ESP_LIGHT_ENDPOINT       10                          /* light bulb device endpoint */
 #define ESP_ZB_PRIMARY_CHANNEL_MASK ESP_ZB_TRANSCEIVER_ALL_CHANNELS_MASK
 
+/* Custom attribute on the Level Control cluster: gamma correction factor
+ * applied to CurrentLevel before driving the LED, expressed as gamma * 10
+ * (e.g. 22 == gamma 2.2). Lets a coordinator tune the dimming curve since
+ * ZCL has no standard attribute for this. */
+#define HA_ESP_LIGHT_GAMMA_ATTR_ID  0xF000
+
 /* Attribute values in ZCL string format: first byte is the string length. */
 #define MANUFACTURER_NAME "\x09" "Waveshare"
 #define MODEL_IDENTIFIER  "\x0D" "ESP32H2-Disco"
