@@ -1,8 +1,8 @@
 dependencies:
   idf: ">=5.1"
   espressif/esp-zboss-lib:
-    version: ">=1.6.3"
+    version: ">=1.6.3,<2.0.0"
   espressif/esp-zigbee-lib:
-    version: ">=1.6.3"
+    version: ">=1.6.3,<2.0.0"
   espressif/led_strip:
-    version: ">=2.5.0"
+    version: ">=2.5.0,<3.0.0"
