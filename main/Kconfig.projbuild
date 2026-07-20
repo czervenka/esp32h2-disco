@@ -1,0 +1,12 @@
+menu "ESP32-H2 Disco Light Configuration"
+
+    config LIGHT_STRIP_GPIO
+        int "Onboard WS2812 RGB LED GPIO"
+        default 8
+        help
+            GPIO driving the onboard addressable RGB LED (WS2812) on the
+            Waveshare ESP32-H2-Zero board. GPIO8 is the pin used on the
+            Zero-series boards' documented pinout; change this if your
+            board revision wires it elsewhere.
+
+endmenu

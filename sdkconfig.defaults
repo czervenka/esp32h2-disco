@@ -1,0 +1,14 @@
+# Target: Waveshare ESP32-H2-Zero (esp32h2, built-in 802.15.4 radio)
+CONFIG_IDF_TARGET="esp32h2"
+
+# Custom partition table (adds Zigbee's zb_storage/zb_fct partitions)
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# Zigbee stack: enabled, acting as a Zigbee End Device (ZED)
+CONFIG_ZB_ENABLED=y
+CONFIG_ZB_ZED=y
+
+# ZED sleeps between polls; keep the radio's default power save behavior
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
