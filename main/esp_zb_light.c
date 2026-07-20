@@ -111,11 +111,12 @@ static esp_err_t zb_attribute_handler(const esp_zb_zcl_set_attr_value_message_t 
         uint8_t level = *(uint8_t *)message->attribute.data.value;
         ESP_LOGI(TAG, "Light level sets to %d", level);
         light_driver_set_level(level);
-    } else if (message->info.cluster == ESP_ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL &&
-               message->attribute.id == HA_ESP_LIGHT_GAMMA_ATTR_ID &&
-               message->attribute.data.type == ESP_ZB_ZCL_ATTR_TYPE_U8) {
-        uint8_t gamma_x10 = *(uint8_t *)message->attribute.data.value;
-        ESP_LOGI(TAG, "Light gamma sets to %d.%d", gamma_x10 / 10, gamma_x10 % 10);
+    } else if (message->info.cluster == ESP_ZB_ZCL_CLUSTER_ID_ANALOG_OUTPUT &&
+               message->attribute.id == ESP_ZB_ZCL_ATTR_ANALOG_OUTPUT_PRESENT_VALUE_ID &&
+               message->attribute.data.type == ESP_ZB_ZCL_ATTR_TYPE_SINGLE) {
+        float gamma = *(float *)message->attribute.data.value;
+        uint8_t gamma_x10 = (uint8_t)(gamma * 10.0f + 0.5f);
+        ESP_LOGI(TAG, "Light gamma sets to %.1f", (double)gamma);
         light_driver_set_gamma(gamma_x10);
     } else if (message->info.cluster == ESP_ZB_ZCL_CLUSTER_ID_COLOR_CONTROL &&
                message->attribute.data.type == ESP_ZB_ZCL_ATTR_TYPE_U16 &&
@@ -148,18 +149,37 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t callback_id,
 
 static void esp_zb_task(void *pvParameters)
 {
+    /* TEMPORARY: the endpoint's cluster/attribute layout changed (gamma
+     * moved from a custom Level Control attribute to a new Analog Output
+     * cluster), which leaves stale persisted ZCL data in the zb_storage
+     * NVRAM partition on any device that already joined a network under
+     * the old layout. Restoring that stale data crashes the stack on
+     * startup. Force one NVRAM wipe to clear it, then remove this line. */
+    esp_zb_nvram_erase_at_start(true);
+
     esp_zb_cfg_t zb_nwk_cfg = ESP_ZB_ZED_CONFIG();
     esp_zb_init(&zb_nwk_cfg);
 
     esp_zb_color_dimmable_light_cfg_t light_cfg = ESP_ZB_DEFAULT_COLOR_DIMMABLE_LIGHT_CONFIG();
     esp_zb_cluster_list_t *cluster_list = esp_zb_color_dimmable_light_clusters_create(&light_cfg);
 
-    esp_zb_attribute_list_t *level_cluster =
-        esp_zb_cluster_list_get_cluster(cluster_list, ESP_ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL, ESP_ZB_ZCL_CLUSTER_SERVER_ROLE);
-    uint8_t gamma_x10 = LIGHT_DEFAULT_GAMMA_X10;
-    ESP_ERROR_CHECK(esp_zb_cluster_add_attr(level_cluster, ESP_ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL, HA_ESP_LIGHT_GAMMA_ATTR_ID,
-                                             ESP_ZB_ZCL_ATTR_TYPE_U8, ESP_ZB_ZCL_ATTR_ACCESS_READ_WRITE, &gamma_x10));
-    light_driver_set_gamma(gamma_x10);
+    float gamma = LIGHT_DEFAULT_GAMMA_X10 / 10.0f;
+    float gamma_min = HA_ESP_LIGHT_GAMMA_MIN;
+    float gamma_max = HA_ESP_LIGHT_GAMMA_MAX;
+    esp_zb_analog_output_cluster_cfg_t gamma_cfg = {
+        .out_of_service = false,
+        .present_value = gamma,
+        .status_flags = ESP_ZB_ZCL_ANALOG_OUTPUT_STATUS_FLAG_NORMAL,
+    };
+    esp_zb_attribute_list_t *gamma_cluster = esp_zb_analog_output_cluster_create(&gamma_cfg);
+    ESP_ERROR_CHECK(esp_zb_analog_output_cluster_add_attr(gamma_cluster, ESP_ZB_ZCL_ATTR_ANALOG_OUTPUT_DESCRIPTION_ID,
+                                                           (void *)HA_ESP_LIGHT_GAMMA_DESC));
+    ESP_ERROR_CHECK(esp_zb_analog_output_cluster_add_attr(gamma_cluster, ESP_ZB_ZCL_ATTR_ANALOG_OUTPUT_MIN_PRESENT_VALUE_ID,
+                                                           &gamma_min));
+    ESP_ERROR_CHECK(esp_zb_analog_output_cluster_add_attr(gamma_cluster, ESP_ZB_ZCL_ATTR_ANALOG_OUTPUT_MAX_PRESENT_VALUE_ID,
+                                                           &gamma_max));
+    ESP_ERROR_CHECK(esp_zb_cluster_list_add_analog_output_cluster(cluster_list, gamma_cluster, ESP_ZB_ZCL_CLUSTER_SERVER_ROLE));
+    light_driver_set_gamma(LIGHT_DEFAULT_GAMMA_X10);
 
     esp_zb_ep_list_t *esp_zb_light_ep = esp_zb_ep_list_create();
     esp_zb_endpoint_config_t endpoint_config = {

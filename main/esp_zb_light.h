@@ -13,11 +13,16 @@
 #define HA_ESP_LIGHT_ENDPOINT       10                          /* light bulb device endpoint */
 #define ESP_ZB_PRIMARY_CHANNEL_MASK ESP_ZB_TRANSCEIVER_ALL_CHANNELS_MASK
 
-/* Custom attribute on the Level Control cluster: gamma correction factor
- * applied to CurrentLevel before driving the LED, expressed as gamma * 10
- * (e.g. 22 == gamma 2.2). Lets a coordinator tune the dimming curve since
- * ZCL has no standard attribute for this. */
-#define HA_ESP_LIGHT_GAMMA_ATTR_ID  0xF000
+/* Gamma correction factor is exposed as an Analog Output cluster's
+ * PresentValue (a float, in gamma units) rather than a custom attribute on
+ * Level Control: ZCL has no standard attribute for it, and coordinators
+ * generally don't surface unrecognized custom attributes as UI controls,
+ * whereas Analog Output is a generic cluster that Home Assistant's ZHA
+ * (and other coordinators) already know how to expose as an editable
+ * number without any device-specific quirk. */
+#define HA_ESP_LIGHT_GAMMA_MIN      1.0f
+#define HA_ESP_LIGHT_GAMMA_MAX      4.0f
+#define HA_ESP_LIGHT_GAMMA_DESC     "\x05" "Gamma"
 
 /* Attribute values in ZCL string format: first byte is the string length. */
 #define MANUFACTURER_NAME "\x09" "Waveshare"

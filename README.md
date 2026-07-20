@@ -67,6 +67,23 @@ To force a rejoin, erase flash before reflashing:
 idf.py -p /dev/ttyACM0 erase-flash
 ```
 
+> Whenever the firmware's Zigbee endpoint/cluster list changes (as it did
+> when the gamma control was added), already-paired coordinators won't see
+> the change until they re-interview the device: remove and re-pair it (or
+> in ZHA, use "reconfigure device") rather than just reflashing.
+
+### Dimming gamma correction
+
+CurrentLevel is linear, but perceived brightness isn't, so the light also
+exposes a gamma correction factor (default 2.2, range 1.0-4.0) applied to
+brightness before it drives the LED. It's exposed as a generic **Analog
+Output** cluster's PresentValue rather than a custom attribute on Level
+Control, because ZCL has no standard attribute for this and coordinators
+don't render unrecognized custom attributes as UI controls — Analog Output
+is a generic cluster Home Assistant's ZHA (and most other coordinators)
+already know how to expose automatically, as a `number` entity named
+"Gamma", no custom quirk required.
+
 ## Next steps
 
 - Persist the last on/off/brightness/color state across reboots.
