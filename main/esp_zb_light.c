@@ -1,9 +1,10 @@
 /*
  * ESP32-H2-Zero Zigbee smart bulb.
  *
- * Joins a Zigbee network as a Home Automation On/Off Light end device and
- * drives the board's onboard WS2812 LED in response to On/Off cluster
- * commands from the network coordinator.
+ * Joins a Zigbee network as a Home Automation Color Dimmable Light end
+ * device and drives the board's onboard WS2812 LED in response to On/Off,
+ * Level Control and Color Control cluster commands from the network
+ * coordinator.
  */
 #include "esp_zb_light.h"
 #include "light_driver.h"
@@ -81,19 +82,46 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
 
 static esp_err_t zb_attribute_handler(const esp_zb_zcl_set_attr_value_message_t *message)
 {
+    /* CurrentX/CurrentY arrive as separate attribute writes for a single
+     * MoveToColor command; track the latest of each so a new color is only
+     * applied once both coordinates are known. Seeded with the cluster's
+     * own ZCL default values. */
+    static uint16_t cur_color_x = ESP_ZB_ZCL_COLOR_CONTROL_CURRENT_X_DEF_VALUE;
+    static uint16_t cur_color_y = ESP_ZB_ZCL_COLOR_CONTROL_CURRENT_Y_DEF_VALUE;
+
     ESP_RETURN_ON_FALSE(message, ESP_FAIL, TAG, "Empty message");
     ESP_RETURN_ON_FALSE(message->info.status == ESP_ZB_ZCL_STATUS_SUCCESS, ESP_ERR_INVALID_ARG, TAG,
                          "Received message: error status(%d)", message->info.status);
     ESP_LOGI(TAG, "Received message: endpoint(%d), cluster(0x%x), attribute(0x%x), data size(%d)",
              message->info.dst_endpoint, message->info.cluster, message->attribute.id, message->attribute.data.size);
 
-    if (message->info.dst_endpoint == HA_ESP_LIGHT_ENDPOINT &&
-        message->info.cluster == ESP_ZB_ZCL_CLUSTER_ID_ON_OFF &&
+    if (message->info.dst_endpoint != HA_ESP_LIGHT_ENDPOINT) {
+        return ESP_OK;
+    }
+
+    if (message->info.cluster == ESP_ZB_ZCL_CLUSTER_ID_ON_OFF &&
         message->attribute.id == ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID &&
         message->attribute.data.type == ESP_ZB_ZCL_ATTR_TYPE_BOOL) {
         bool light_state = *(bool *)message->attribute.data.value;
         ESP_LOGI(TAG, "Light sets to %s", light_state ? "On" : "Off");
         light_driver_set_power(light_state);
+    } else if (message->info.cluster == ESP_ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL &&
+               message->attribute.id == ESP_ZB_ZCL_ATTR_LEVEL_CONTROL_CURRENT_LEVEL_ID &&
+               message->attribute.data.type == ESP_ZB_ZCL_ATTR_TYPE_U8) {
+        uint8_t level = *(uint8_t *)message->attribute.data.value;
+        ESP_LOGI(TAG, "Light level sets to %d", level);
+        light_driver_set_level(level);
+    } else if (message->info.cluster == ESP_ZB_ZCL_CLUSTER_ID_COLOR_CONTROL &&
+               message->attribute.data.type == ESP_ZB_ZCL_ATTR_TYPE_U16 &&
+               (message->attribute.id == ESP_ZB_ZCL_ATTR_COLOR_CONTROL_CURRENT_X_ID ||
+                message->attribute.id == ESP_ZB_ZCL_ATTR_COLOR_CONTROL_CURRENT_Y_ID)) {
+        if (message->attribute.id == ESP_ZB_ZCL_ATTR_COLOR_CONTROL_CURRENT_X_ID) {
+            cur_color_x = *(uint16_t *)message->attribute.data.value;
+        } else {
+            cur_color_y = *(uint16_t *)message->attribute.data.value;
+        }
+        ESP_LOGI(TAG, "Light color sets to (x=0x%04x, y=0x%04x)", cur_color_x, cur_color_y);
+        light_driver_set_color_xy(cur_color_x, cur_color_y);
     }
     return ESP_OK;
 }
@@ -117,10 +145,10 @@ static void esp_zb_task(void *pvParameters)
     esp_zb_cfg_t zb_nwk_cfg = ESP_ZB_ZED_CONFIG();
     esp_zb_init(&zb_nwk_cfg);
 
-    esp_zb_on_off_light_cfg_t light_cfg = ESP_ZB_DEFAULT_ON_OFF_LIGHT_CONFIG();
-    esp_zb_ep_list_t *esp_zb_on_off_light_ep = esp_zb_on_off_light_ep_create(HA_ESP_LIGHT_ENDPOINT, &light_cfg);
+    esp_zb_color_dimmable_light_cfg_t light_cfg = ESP_ZB_DEFAULT_COLOR_DIMMABLE_LIGHT_CONFIG();
+    esp_zb_ep_list_t *esp_zb_light_ep = esp_zb_color_dimmable_light_ep_create(HA_ESP_LIGHT_ENDPOINT, &light_cfg);
 
-    esp_zb_device_register(esp_zb_on_off_light_ep);
+    esp_zb_device_register(esp_zb_light_ep);
     esp_zb_core_action_handler_register(zb_action_handler);
     esp_zb_set_primary_network_channel_set(ESP_ZB_PRIMARY_CHANNEL_MASK);
     ESP_ERROR_CHECK(esp_zb_start(false));
