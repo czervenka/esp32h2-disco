@@ -31,7 +31,11 @@ static uint8_t gamma_correct_level(uint8_t level)
     }
     float normalized = (float)level / LIGHT_FULL_BRIGHTNESS;
     float corrected = powf(normalized, s_gamma);
-    return (uint8_t)(corrected * LIGHT_FULL_BRIGHTNESS + 0.5f);
+    uint8_t result = (uint8_t)(corrected * LIGHT_FULL_BRIGHTNESS + 0.5f);
+    if (result == 0) {
+        result = 1;
+    }
+    return result;
 }
 
 static void light_driver_apply(void)
