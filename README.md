@@ -67,6 +67,48 @@ To force a rejoin, erase flash before reflashing:
 idf.py -p /dev/ttyACM0 erase-flash
 ```
 
+> Whenever the firmware's Zigbee endpoint/cluster list changes (as it did
+> when the gamma control was added, and again with the Power Configuration
+> cluster added for battery reporting), already-paired coordinators won't
+> see the change until they re-interview the device: remove and re-pair it
+> (or in ZHA, use "reconfigure device") rather than just reflashing.
+
+### Battery / power
+
+This is a battery-powered end device, so it uses Zigbee **light sleep**:
+the radio and CPU power down whenever the stack has no pending work, and
+only wake once per `ED_KEEP_ALIVE` interval (currently 5 s, see
+`main/esp_zb_light.h`) to poll the parent for buffered commands, or
+immediately when driving the LED in response to one. This trades a little
+worst-case latency (up to ~5 s before an On/Off/brightness command is
+picked up) for a large cut in average idle current versus keeping the
+receiver on continuously. Deep sleep was deliberately not used: a device in
+deep sleep can't receive Zigbee commands at all, which isn't acceptable for
+something that needs to turn on when told to.
+
+The device also exposes a standard **Power Configuration** cluster so
+coordinators (e.g. ZHA) know it's battery-powered and show a battery-level
+entity. The board has no battery-voltage sense circuit today, so the
+reported battery percentage is currently a stub ("unknown") rather than a
+real reading — wiring up an ADC read against a voltage divider is a
+follow-up hardware-dependent task.
+
+### Dimming gamma correction
+
+CurrentLevel is linear, but perceived brightness isn't, so the light also
+exposes a gamma correction factor (default 2.2, range 1.0-4.0) applied to
+brightness before it drives the LED. It's exposed as a generic **Analog
+Output** cluster's PresentValue rather than a custom attribute on Level
+Control, because ZCL has no standard attribute for this and coordinators
+don't render unrecognized custom attributes as UI controls — Analog Output
+is a generic cluster Home Assistant's ZHA (and most other coordinators)
+already know how to expose automatically, as a `number` entity named
+"Gamma", no custom quirk required.
+
 ## Next steps
 
 - Persist the last on/off/brightness/color state across reboots.
+- Report real battery percentage: add an ADC read against a battery voltage
+  divider (if/when the board has one) and update the Power Configuration
+  cluster's `BatteryPercentageRemaining` attribute instead of the current
+  stub "unknown" value.
