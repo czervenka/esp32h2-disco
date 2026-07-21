@@ -11,7 +11,12 @@
 
 #include "esp_check.h"
 #include "esp_log.h"
+#include "esp_pm.h"
 #include "nvs_flash.h"
+
+/* Not pulled in by esp_zigbee_core.h/esp_zigbee_zcl_core.h, unlike the other
+ * ZCL cluster headers, so it needs including explicitly. */
+#include "zcl/esp_zigbee_zcl_power_config.h"
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -72,6 +77,11 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
             esp_zb_scheduler_alarm((esp_zb_callback_t)bdb_start_top_level_commissioning_cb,
                                     ESP_ZB_BDB_MODE_NETWORK_STEERING, 1000);
         }
+        break;
+    case ESP_ZB_COMMON_SIGNAL_CAN_SLEEP:
+        /* Zigbee stack has no pending work; let the radio/CPU drop into
+         * light sleep until the next keep-alive poll or incoming command. */
+        esp_zb_sleep_now();
         break;
     default:
         ESP_LOGI(TAG, "ZDO signal: %s (0x%x), status: %s", esp_zb_zdo_signal_to_string(sig_type), sig_type,
@@ -160,6 +170,14 @@ static void esp_zb_task(void *pvParameters)
     esp_zb_cfg_t zb_nwk_cfg = ESP_ZB_ZED_CONFIG();
     esp_zb_init(&zb_nwk_cfg);
 
+    /* Battery-powered end device: let the radio/CPU light-sleep between
+     * ED_KEEP_ALIVE polls instead of keeping the receiver on continuously
+     * (ESP_ZB_COMMON_SIGNAL_CAN_SLEEP in esp_zb_app_signal_handler() is
+     * where the stack is actually told to go to sleep). */
+    esp_zb_sleep_enable(true);
+    esp_zb_set_rx_on_when_idle(false);
+    esp_zb_set_node_descriptor_power_source(false);
+
     esp_zb_color_dimmable_light_cfg_t light_cfg = ESP_ZB_DEFAULT_COLOR_DIMMABLE_LIGHT_CONFIG();
     esp_zb_cluster_list_t *cluster_list = esp_zb_color_dimmable_light_clusters_create(&light_cfg);
 
@@ -181,6 +199,21 @@ static void esp_zb_task(void *pvParameters)
     ESP_ERROR_CHECK(esp_zb_cluster_list_add_analog_output_cluster(cluster_list, gamma_cluster, ESP_ZB_ZCL_CLUSTER_SERVER_ROLE));
     light_driver_set_gamma(LIGHT_DEFAULT_GAMMA_X10);
 
+    /* Power Configuration cluster: tells coordinators (e.g. ZHA) this is a
+     * battery-powered device and gives them a battery-level entity to show.
+     * The board has no battery-voltage sense circuit today, so this reports
+     * a fixed "unknown" value rather than a fabricated reading; wire up a
+     * real ADC read here if/when the hardware supports it. */
+    esp_zb_power_config_cluster_cfg_t power_cfg = {0};
+    esp_zb_attribute_list_t *power_cluster = esp_zb_power_config_cluster_create(&power_cfg);
+    uint8_t battery_percentage = HA_ESP_LIGHT_BATTERY_PERCENTAGE_UNKNOWN;
+    ESP_ERROR_CHECK(esp_zb_cluster_add_attr(power_cluster, ESP_ZB_ZCL_CLUSTER_ID_POWER_CONFIG,
+                                             ESP_ZB_ZCL_ATTR_POWER_CONFIG_BATTERY_PERCENTAGE_REMAINING_ID,
+                                             ESP_ZB_ZCL_ATTR_TYPE_U8,
+                                             ESP_ZB_ZCL_ATTR_ACCESS_READ_ONLY | ESP_ZB_ZCL_ATTR_ACCESS_REPORTING,
+                                             &battery_percentage));
+    ESP_ERROR_CHECK(esp_zb_cluster_list_add_power_config_cluster(cluster_list, power_cluster, ESP_ZB_ZCL_CLUSTER_SERVER_ROLE));
+
     esp_zb_ep_list_t *esp_zb_light_ep = esp_zb_ep_list_create();
     esp_zb_endpoint_config_t endpoint_config = {
         .endpoint = HA_ESP_LIGHT_ENDPOINT,
@@ -197,6 +230,19 @@ static void esp_zb_task(void *pvParameters)
     esp_zb_stack_main_loop();
 }
 
+/* Lock the CPU at its default frequency (avoid dynamic frequency scaling
+ * interacting unpredictably with Zigbee radio timing) while still allowing
+ * light sleep whenever the Zigbee stack and FreeRTOS are both idle. */
+static esp_err_t esp_pm_light_sleep_config(void)
+{
+    esp_pm_config_t pm_config = {
+        .max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+        .min_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+        .light_sleep_enable = true,
+    };
+    return esp_pm_configure(&pm_config);
+}
+
 void app_main(void)
 {
     esp_zb_platform_config_t config = {
@@ -205,6 +251,7 @@ void app_main(void)
     };
     ESP_ERROR_CHECK(nvs_flash_init());
     ESP_ERROR_CHECK(esp_zb_platform_config(&config));
+    ESP_ERROR_CHECK(esp_pm_light_sleep_config());
 
     light_driver_init(LIGHT_DEFAULT_OFF);
 
